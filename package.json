@@ -17,7 +17,8 @@
     "check": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/daemon.js",
     "cli": "node dist/cli.js",
-    "test": "node --import tsx --test test/**/*.test.ts",
+    "test": "pnpm build && node --import tsx --test test/**/*.test.ts",
+    "test:e2e": "pnpm build && node --import tsx --test test/e2e.test.ts",
     "bench": "node --import tsx benchmark/proxy.ts"
   },
   "dependencies": {
