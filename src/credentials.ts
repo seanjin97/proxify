@@ -123,6 +123,50 @@ export function parseCredentialInput(
   }
 }
 
+export function parseCredentialStdin(
+  type: CredentialType,
+  injectionName: string | undefined,
+  input: Buffer,
+): Credential {
+  if (type !== "bearer") {
+    return parseCredentialInput(type, injectionName, input);
+  }
+
+  let start = 0;
+  while (
+    input[start] === 0x20 ||
+    input[start] === 0x09 ||
+    input[start] === 0x0a ||
+    input[start] === 0x0d
+  ) {
+    start += 1;
+  }
+  if (input[start] === 0x7b) {
+    return parseCredentialInput(type, injectionName, input);
+  }
+  if (injectionName !== undefined) {
+    throw new ProxifyError(
+      "Bearer input does not accept --name",
+      "INVALID_CREDENTIAL",
+    );
+  }
+  if (input.length === 0 || input.length > MAX_SECRET_INPUT_BYTES) {
+    throw new ProxifyError(
+      "Bearer token must be non-empty and no larger than 1 MiB",
+      "INVALID_CREDENTIAL",
+    );
+  }
+
+  let end = input.length;
+  if (input[end - 1] === 0x0a) {
+    end -= 1;
+    if (input[end - 1] === 0x0d) end -= 1;
+  }
+  const token = requiredString(input.toString("utf8", 0, end));
+  validateOutboundHeaderValue("authorization", `Bearer ${token}`);
+  return { type, token };
+}
+
 export function credentialInjectionName(credential: Credential): string {
   switch (credential.type) {
     case "bearer":

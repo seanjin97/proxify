@@ -1,6 +1,20 @@
 import { Buffer } from "node:buffer";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  fsyncSync,
+  linkSync,
+  openSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { resolve } from "node:path";
 
+import Database from "better-sqlite3";
 import { ProxifyError } from "./errors.ts";
 
 export interface RuntimeConfig {
@@ -88,4 +102,139 @@ export function decodeMasterKey(raw: string | undefined): Buffer | undefined {
     );
   }
   return key;
+}
+
+function masterKeyFileError(): ProxifyError {
+  return new ProxifyError(
+    "Master key file is invalid or unreadable",
+    "INVALID_MASTER_KEY",
+  );
+}
+
+function readMasterKeyFile(path: string): Buffer | undefined {
+  let descriptor: number | undefined;
+  try {
+    descriptor = openSync(
+      path,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+    );
+    const metadata = fstatSync(descriptor);
+    if (
+      !metadata.isFile() ||
+      metadata.size !== 32 ||
+      (process.platform !== "win32" && (metadata.mode & 0o077) !== 0)
+    ) {
+      throw masterKeyFileError();
+    }
+    return readFileSync(descriptor);
+  } catch (error) {
+    if (
+      error instanceof ProxifyError ||
+      (error as NodeJS.ErrnoException).code !== "ENOENT"
+    ) {
+      if (error instanceof ProxifyError) throw error;
+      throw masterKeyFileError();
+    }
+    return undefined;
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
+  }
+}
+
+function initializeMasterKeyFile(path: string, candidate: Buffer): Buffer {
+  const temporaryPath = `${path}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
+  let descriptor: number | undefined;
+  try {
+    descriptor = openSync(
+      temporaryPath,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+      0o600,
+    );
+    writeFileSync(descriptor, candidate);
+    fsyncSync(descriptor);
+    closeSync(descriptor);
+    descriptor = undefined;
+    try {
+      linkSync(temporaryPath, path);
+      return candidate;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        throw error;
+      }
+      const initialized = readMasterKeyFile(path);
+      if (initialized === undefined) throw masterKeyFileError();
+      return initialized;
+    }
+  } catch (error) {
+    if (error instanceof ProxifyError) throw error;
+    throw masterKeyFileError();
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
+    try {
+      unlinkSync(temporaryPath);
+    } catch {
+      // The temporary file may already be absent.
+    }
+  }
+}
+
+function databaseIsInitialized(path: string): boolean {
+  if (!existsSync(path)) return false;
+  let database: Database.Database | undefined;
+  try {
+    database = new Database(path, { fileMustExist: true, readonly: true });
+    const version = database.pragma("user_version", { simple: true }) as number;
+    return version !== 0;
+  } catch {
+    // An existing database that cannot be inspected must never get a new key.
+    return true;
+  } finally {
+    try {
+      database?.close();
+    } catch {
+      // Preserve the initialization decision.
+    }
+  }
+}
+
+export function loadMasterKey(
+  databasePath: string,
+  raw: string | undefined,
+): Buffer {
+  const path = `${databasePath}.key`;
+  const configured = decodeMasterKey(raw);
+  if (configured !== undefined) {
+    if (databaseIsInitialized(databasePath)) return configured;
+    const initialized = initializeMasterKeyFile(path, configured);
+    if (initialized === configured) return configured;
+    if (timingSafeEqual(initialized, configured)) {
+      configured.fill(0);
+      return initialized;
+    }
+    initialized.fill(0);
+    configured.fill(0);
+    throw new ProxifyError(
+      "PROXIFY_MASTER_KEY does not match the initialized master key",
+      "INVALID_MASTER_KEY",
+    );
+  }
+
+  const initialized = readMasterKeyFile(path);
+  if (initialized !== undefined) return initialized;
+  if (databaseIsInitialized(databasePath)) {
+    throw new ProxifyError(
+      "PROXIFY_MASTER_KEY is required for this existing database",
+      "INVALID_MASTER_KEY",
+    );
+  }
+
+  const generated = randomBytes(32);
+  try {
+    const result = initializeMasterKeyFile(path, generated);
+    if (result !== generated) generated.fill(0);
+    return result;
+  } catch (error) {
+    generated.fill(0);
+    throw error;
+  }
 }

@@ -6,3 +6,5 @@ coverage/
 *.sqlite-wal
 *.log
 .env
+
+*.key

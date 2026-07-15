@@ -20,22 +20,31 @@ database.
 corepack enable
 pnpm install
 pnpm build
+pnpm link --global
 ```
+
+The global link exposes the package's `proxify` and `proxifyd` binaries while
+keeping them pointed at this checkout. Re-run `pnpm build` after source changes;
+the link itself only needs to be created once. If pnpm reports that its global
+binary directory is unavailable, run `pnpm setup`, start a new shell, and then
+run `pnpm link --global` again.
 
 `pnpm-workspace.yaml` explicitly permits install scripts only for
 `better-sqlite3` and `esbuild`.
 
-Generate a master key and deliver it to both the daemon and any provisioning
-process through the environment:
+Choose the database location before the first CLI or daemon invocation:
 
 ```sh
-export PROXIFY_MASTER_KEY="$(openssl rand -base64 32)"
 export PROXIFY_DB_PATH=/var/lib/proxify/proxify.sqlite
 ```
 
-Do not place the key in a checked-in environment file. Proxify removes its copy
-of the base64 environment string after startup and zeroes mutable key buffers on
-a best-effort basis.
+On first use, Proxify generates a 32-byte master key in
+`$PROXIFY_DB_PATH.key` with mode 0600 and reuses it for later CLI and daemon
+invocations. Protect the key file and its containing directory as secrets. For
+an existing database whose key is managed externally, continue to supply the
+canonical base64-encoded key through `PROXIFY_MASTER_KEY`; Proxify removes its
+copy of the environment value after startup and zeroes mutable key buffers on a
+best-effort basis.
 
 ## Provisioning
 
@@ -53,11 +62,11 @@ System add, enable, disable, remove, credential set, and credential clear are
 idempotent. Repeating `system add` is a no-op only when the normalized
 configuration is identical; use `system update` for a change.
 
-Credential plaintext is accepted exclusively as JSON on stdin. It is never a
-CLI flag and is never included in output:
+Credential plaintext is accepted exclusively on stdin. It is never a CLI flag
+and is never included in output. A bearer token can be piped directly:
 
 ```sh
-credential-source bearer-json | proxify credential set billing bearer
+printf '%s' "$BILLING_TOKEN" | proxify credential set billing bearer
 credential-source basic-json  | proxify credential set billing basic
 credential-source api-key-json | proxify credential set billing api-key-header --name X-API-Key
 credential-source api-key-json | proxify credential set billing api-key-query --name api_key
@@ -66,10 +75,11 @@ proxify credential status billing
 proxify credential clear billing
 ```
 
-The stdin schemas are:
+Bearer input removes one trailing newline, so `echo "$BILLING_TOKEN"` also
+works. The previous `{"token":"..."}` JSON object remains accepted. Basic and
+API-key credentials use these JSON schemas:
 
 ```json
-{"token":"bearer token"}
 {"username":"basic username","password":"basic password"}
 {"value":"API key value"}
 ```
@@ -112,7 +122,7 @@ are always removed or rejected. Proxify sets `User-Agent: proxify/1.0`.
 | `PROXIFY_CONNECT_TIMEOUT_MS` | `10000` | Upstream connection timeout |
 | `PROXIFY_HEADERS_TIMEOUT_MS` | `30000` | Upstream response-header timeout |
 | `PROXIFY_BODY_TIMEOUT_MS` | `300000` | Stream inactivity timeout |
-| `PROXIFY_MASTER_KEY` | none | Required base64-encoded 32-byte encryption key |
+| `PROXIFY_MASTER_KEY` | generated on first use | Optional canonical base64-encoded 32-byte key |
 
 Each origin has an Undici pool capped at 32 connections with pipelining disabled.
 The host is not configurable: the daemon always binds `127.0.0.1`. Private

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { parseCredentialInput } from "../src/credentials.ts";
+import { parseCredentialInput, parseCredentialStdin } from "../src/credentials.ts";
 import {
   assertCredentialNotSupplied,
   forwardedRequestHeaders,
@@ -149,6 +149,23 @@ test("rejects credential overrides and appends query credentials without rewriti
     { headers: {}, path: "/resource?a=%2F&b=2&key=s%20ecret" },
   );
   assert.equal(injectCredential({}, "/resource", "", null, true).path, "/resource?");
+});
+
+test("accepts a raw bearer token from stdin while retaining JSON compatibility", () => {
+  assert.deepEqual(
+    parseCredentialStdin("bearer", undefined, Buffer.from("raw-secret\n")),
+    { type: "bearer", token: "raw-secret" },
+  );
+  assert.deepEqual(
+    parseCredentialStdin("bearer", undefined, Buffer.from('{"token":"json-secret"}')),
+    { type: "bearer", token: "json-secret" },
+  );
+  assert.throws(() =>
+    parseCredentialStdin("bearer", undefined, Buffer.from("line-one\nline-two")),
+  );
+  assert.throws(() =>
+    parseCredentialStdin("bearer", "authorization", Buffer.from("raw-secret")),
+  );
 });
 
 test("validates exact credential stdin schemas without accepting secrets as metadata", () => {

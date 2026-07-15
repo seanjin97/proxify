@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { decodeMasterKey, loadRuntimeConfig } from "./config.ts";
+import { loadMasterKey, loadRuntimeConfig } from "./config.ts";
 import { createProxifyServer } from "./server.ts";
 import { Store } from "./store.ts";
 
@@ -9,7 +9,7 @@ const config = loadRuntimeConfig();
 let key: Buffer | undefined;
 let store: Store | undefined;
 try {
-  key = decodeMasterKey(process.env.PROXIFY_MASTER_KEY);
+  key = loadMasterKey(config.databasePath, process.env.PROXIFY_MASTER_KEY);
 } catch {
   key = undefined;
 }

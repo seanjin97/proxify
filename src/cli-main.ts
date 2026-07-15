@@ -1,5 +1,5 @@
-import { loadRuntimeConfig, decodeMasterKey } from "./config.ts";
-import { parseCredentialInput } from "./credentials.ts";
+import { loadMasterKey, loadRuntimeConfig } from "./config.ts";
+import { parseCredentialStdin } from "./credentials.ts";
 import { errorMessage, ProxifyError } from "./errors.ts";
 import { Store } from "./store.ts";
 import { CREDENTIAL_TYPES, type CredentialType } from "./types.ts";
@@ -15,8 +15,8 @@ const USAGE = `Usage:
   proxify credential clear <id>
   proxify credential status <id>
 
-Credential set reads JSON exclusively from stdin:
-  bearer:        {"token":"..."}
+Credential set reads secrets exclusively from stdin:
+  bearer:        raw token
   basic:         {"username":"...","password":"..."}
   api-key-*:     {"value":"..."}`;
 
@@ -62,7 +62,7 @@ function exactly(args: string[], count: number): void {
 async function readCredentialStdin(): Promise<Buffer> {
   if (process.stdin.isTTY) {
     throw new ProxifyError(
-      "Credential JSON must be redirected or piped through stdin",
+      "Credential input must be redirected or piped through stdin",
       "STDIN_REQUIRED",
     );
   }
@@ -179,7 +179,7 @@ async function runCredentialCommand(store: Store, args: string[]): Promise<void>
       if (names.length > 1) throw new ProxifyError("--name can be specified only once", "INVALID_ARGUMENTS");
       const input = await readCredentialStdin();
       try {
-        const credential = parseCredentialInput(typeInput, names[0], input);
+        const credential = parseCredentialStdin(typeInput, names[0], input);
         store.setCredential(id, credential);
         output({
           systemId: id,
@@ -225,12 +225,9 @@ export async function cliMain(args = process.argv.slice(2)): Promise<number> {
   let key: Buffer | undefined;
   let store: Store | undefined;
   try {
-    key = decodeMasterKey(process.env.PROXIFY_MASTER_KEY);
-    delete process.env.PROXIFY_MASTER_KEY;
-    if (key === undefined) {
-      throw new ProxifyError("PROXIFY_MASTER_KEY is required", "INVALID_MASTER_KEY");
-    }
     const config = loadRuntimeConfig();
+    key = loadMasterKey(config.databasePath, process.env.PROXIFY_MASTER_KEY);
+    delete process.env.PROXIFY_MASTER_KEY;
     store = new Store(config.databasePath, key);
     key.fill(0);
     key = undefined;

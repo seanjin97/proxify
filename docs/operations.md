@@ -16,16 +16,17 @@ database details are returned. Readiness always performs a fresh canary check;
 the request hot path caches that result for at most one second and still
 authenticates the selected system record on every request.
 
-Start the daemon after setting a restrictive umask and delivering the key:
+Start the daemon after setting a restrictive umask and selecting the database path:
 
 ```sh
 umask 077
 node dist/daemon.js
 ```
 
-The entry points set `umask 077` themselves and best-effort chmod the database,
-WAL, and shared-memory files to mode 0600. The containing directory should also
-be owned and accessible only by the Proxify/provisioning identity.
+The entry points set `umask 077` themselves. The generated master-key file is
+created with mode 0600, and Proxify best-effort chmods the database, WAL, and
+shared-memory files to mode 0600. The containing directory should also be owned
+and accessible only by the Proxify/provisioning identity.
 
 The daemon handles SIGINT and SIGTERM by stopping the listener and closing all
 upstream pools. Configuration for deleted or moved origins is reconciled every
@@ -34,9 +35,15 @@ upstream pools. Configuration for deleted or moved origins is reconciled every
 ## Database lifecycle
 
 Use one database per Proxify instance; do not place it on a shared volume used by
-replicas. Do not copy only the main database while it is active because committed
-state may be in the WAL. Use SQLite's online backup mechanism, or stop both the
-daemon and provisioning writers before copying all database state.
+replicas. The generated master key is stored at `<database path>.key`. Treat it
+as a secret and include it in recovery planning: access to both the key and
+database exposes stored credentials, while losing the key requires
+reprovisioning.
+
+Do not copy only the main database while it is active because committed state
+may be in the WAL. Use SQLite's online backup mechanism, or stop both the daemon
+and provisioning writers before copying the database, its WAL/SHM files, and
+the master-key file.
 
 The master key has no v1 rotation procedure. Losing or changing it requires
 creating a new database and reprovisioning every system and credential. Database

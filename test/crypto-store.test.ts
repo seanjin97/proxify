@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { test } from "node:test";
 
 import Database from "better-sqlite3";
 
+import { loadMasterKey } from "../src/config.ts";
 import { decryptRecord, encryptRecord, type AuthenticatedContext } from "../src/crypto.ts";
 import { Store } from "../src/store.ts";
 
@@ -34,6 +35,49 @@ test("AES-GCM records authenticate ciphertext and all routing metadata", () => {
   assert.throws(() => decryptRecord(key, modified, context));
   key.fill(0);
   plaintext.fill(0);
+});
+
+test("master key initializes once and reopens an uninitialized database", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "proxify-key-"));
+  const path = join(directory, "db.sqlite");
+  const uninitialized = new Store(path, undefined);
+  uninitialized.close();
+
+  const first = loadMasterKey(path, undefined);
+  const stored = readFileSync(`${path}.key`);
+  assert.equal(stored.length, 32);
+  assert.deepEqual(first, stored);
+  if (process.platform !== "win32") {
+    assert.equal(statSync(`${path}.key`).mode & 0o777, 0o600);
+  }
+
+  const initialized = new Store(path, first);
+  assert.deepEqual(initialized.readiness(), { ready: true });
+  initialized.close();
+  first.fill(0);
+
+  const reopened = loadMasterKey(path, undefined);
+  assert.deepEqual(reopened, stored);
+  reopened.fill(0);
+  stored.fill(0);
+});
+
+test("an existing encrypted database still requires its configured key", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "proxify-key-"));
+  const path = join(directory, "db.sqlite");
+  const key = randomBytes(32);
+  const initialized = new Store(path, key);
+  initialized.close();
+
+  assert.throws(
+    () => loadMasterKey(path, undefined),
+    /PROXIFY_MASTER_KEY is required/,
+  );
+  assert.equal(existsSync(`${path}.key`), false);
+  const configured = loadMasterKey(path, key.toString("base64"));
+  assert.deepEqual(configured, key);
+  configured.fill(0);
+  key.fill(0);
 });
 
 test("database canary rejects missing and wrong keys", async () => {

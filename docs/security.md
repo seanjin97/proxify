@@ -27,7 +27,9 @@ application size limit or whole-body buffer.
 
 ## Encrypted records
 
-`PROXIFY_MASTER_KEY` must decode canonically to exactly 32 bytes. Every system
+The master key is exactly 32 bytes. On first use, Proxify generates it in a
+mode-0600 file beside the database; `PROXIFY_MASTER_KEY` accepts the canonical
+base64 representation for an existing externally managed database. Every system
 record uses a random 32-byte salt, HKDF-SHA256 record key, random 96-bit nonce,
 and AES-256-GCM. Associated data covers the crypto format, system ID, normalized
 origin, credential type, injection name, enabled state, and additional allowed
@@ -39,6 +41,29 @@ Origin and policy changes decrypt and re-encrypt inside one SQLite transaction.
 Moving ciphertext between systems, changing its origin/type/name/policy, changing
 the key, or modifying ciphertext causes authentication failure. An independent
 encrypted canary gates readiness.
+
+### At-rest threat model
+
+Record encryption protects credential plaintext when an attacker obtains only
+the SQLite database (including a snapshot, backup, or WAL) without the master
+key. Database metadata remains visible, including system IDs and origins,
+credential types and injection names, enabled state, allowed headers, and update
+timestamps. Encryption does not prevent deletion, rollback, or corruption of the
+database; authenticated records and the canary make unauthorized modification
+detectable when the key remains secret.
+
+The generated `<database path>.key` sidecar is stored beside the database under
+the same operating-system identity. An attacker who can read files as that user
+will normally be able to read both the database and its master key, decrypt
+credentials, and forge authenticated records. The same applies when an
+externally managed `PROXIFY_MASTER_KEY` is exposed. Full access to the Proxify
+user account, process memory, or host is therefore outside this at-rest
+encryption boundary and is treated as a successful system compromise.
+
+Keep database exports and backups separate from the key when database-only
+disclosure protection is required. Encryption is defense in depth for accidental
+database-file exposure; it is not a substitute for filesystem permissions,
+isolating the Proxify operating-system identity, or securing the host.
 
 Plaintext exists transiently in process memory only. Mutable key, decrypted
 plaintext, serialization, and Basic-encoding buffers are overwritten on a
