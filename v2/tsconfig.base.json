@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "customConditions": ["source"],
+    "composite": true,
+    "types": ["node"]
+  },
+  "target": "NodeNext",
+  "module": "NodeNext",
+  "moduleResolution": "NodeNext",
+  "lib": ["NodeNext"],
+  "strict": true,
+  "noUnusedLocals": true,
+  "noUnusedParameters": true,
+  "forceConsistentCasingInFileNames": true
+}

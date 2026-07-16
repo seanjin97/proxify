@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+
+minimumReleaseAge: 1440
+saveExact: true
+nodeVersion: 24.18.0
+engineStrict: true
+overrides:
+  proxify: link:apps/cli
