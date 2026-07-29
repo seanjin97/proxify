@@ -1,0 +1,11 @@
+[
+  {
+    "name": "invalid",
+    "domain": "https://example.com",
+    "allow": {
+      "GET": [
+        "["
+      ]
+    }
+  }
+]

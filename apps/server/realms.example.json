@@ -1,0 +1,12 @@
+[
+  {
+    "name": "github",
+    "domain": "https://api.github.com",
+    "apikeyEnv": "GITHUB_API_KEY",
+    "allow": {
+      "GET": [
+        "repos/.*"
+      ]
+    }
+  }
+]
